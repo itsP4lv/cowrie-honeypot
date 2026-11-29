@@ -511,7 +511,7 @@ const FEEDS={
  logins:{title:"Connexions",head:["Heure","IP","Utilisateur","Mot de passe","Résultat"],key:r=>r.ts+r.ip+r.user+r.password,
   cells:r=>[[fmtTime(r.ts),"t"],[r.ip,"ip",r.cc],[r.user,"code"],[r.password,"code"],[r.ok?"Réussi":"Échec",r.ok?"pill ok":"pill ko"]]},
  files:{title:"Fichiers",head:["Heure","IP","URL / fichier","SHA-256","VirusTotal"],key:r=>r.ts+r.ip+r.url,
-  cells:r=>[[fmtTime(r.ts),"t"],[r.ip,"ip",r.cc],[r.url,"code"],[r.sha256,"code"],vtCell(r.vt)]},
+  cells:r=>[[fmtTime(r.ts),"t"],[r.ip,"ip",r.cc],[r.url,"code"],[r.sha256,"vt"],vtCell(r.vt)]},
 };
 let tab=localStorage.getItem("tab")||"commands";if(!FEEDS[tab])tab="commands";
 const seen={},tabCount={};
@@ -528,7 +528,9 @@ function renderFeed(markNew){
  const tb=el("tbody");
  if(!shown.length){const tr=el("tr"),td=el("td");td.colSpan=f.head.length;td.append(emptyBox(q?"Aucun résultat pour ce filtre":"Rien pour l'instant"));tr.append(td);tb.append(tr)}
  shown.forEach(r=>{const tr=el("tr");if(fresh.has(f.key(r)))tr.className="new";
-  f.cells(r).forEach(([v,c,cc])=>{let td;if(c&&c.startsWith("pill")){td=el("td");td.append(el("span",c,v))}else if(c==="ip"){td=el("td","ip");td.append(ipTag(v,cc));td.onclick=()=>openIp(v)}else{td=el("td",c||"",v)}tr.append(td)});tb.append(tr)});
+  f.cells(r).forEach(([v,c,cc])=>{let td;if(c&&c.startsWith("pill")){td=el("td");td.append(el("span",c,v))}else if(c==="ip"){td=el("td","ip");td.append(ipTag(v,cc));td.onclick=()=>openIp(v)}
+   else if(c==="vt"){td=el("td","code");if(/^[a-f0-9]{64}$/i.test(v)){const a=el("a","",v);a.href="https://www.virustotal.com/gui/file/"+v;a.target="_blank";a.rel="noopener noreferrer";a.title="Voir ce fichier sur VirusTotal";a.style.color="var(--info)";td.append(a)}else td.textContent=v||"—"}
+   else{td=el("td",c||"",v)}tr.append(td)});tb.append(tr)});
  t.replaceChildren(thead,tb)}
 
 /* ---------- Boucle d'actualisation ---------- */
