@@ -122,13 +122,15 @@ let rT;addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(()=>last&&d
 /* ---------- Donut ---------- */
 const R=70,C=2*Math.PI*R;
 const dn={};(function(){const box=$("#donut"),ring=el("div","ring"),s=svg("svg",{viewBox:"0 0 170 170",width:170,height:170});
- s.append(svg("circle",{cx:85,cy:85,r:R,stroke:"var(--line)"}));dn.fg=svg("circle",{cx:85,cy:85,r:R,stroke:"var(--ok)","stroke-dasharray":`0 ${C}`});s.append(dn.fg);
- const c=el("div","center");dn.pct=el("b","","—");c.append(dn.pct,el("small","","de réussite"));ring.append(s,c);
+ s.append(svg("circle",{cx:85,cy:85,r:R,stroke:"var(--line)"}));dn.fg=svg("circle",{cx:85,cy:85,r:R,stroke:"var(--ko)","stroke-dasharray":`0 ${C}`});s.append(dn.fg);
+ const c=el("div","center");dn.pct=el("b","","—");c.append(dn.pct,el("small","","passent à l'action"));ring.append(s,c);
  const split=el("div","split");const mk=(lbl,col)=>{const d=el("div"),sm=el("small"),i=el("i");i.style.setProperty("--c",col);sm.append(i,lbl);const b=el("b","","0");d.append(sm,b);split.append(d);return b};
- dn.ok=mk("Acceptés","var(--ok)");dn.ko=mk("Refusés","var(--ko)");box.append(ring,split)})();
-function updateDonut(ok,total){const ko=total-ok,p=total?ok/total:0;
+ dn.ok=mk("Tapent des commandes","var(--ko)");dn.ko=mk("Repartent aussitôt","var(--line)");
+ dn.dl=el("p","dl");box.append(ring,split,dn.dl)})();
+function updateDonut(ok,total,dl){const ko=total-ok,p=total?ok/total:0;
  dn.fg.setAttribute("stroke-dasharray",`${total?Math.max(.5,C*p):0} ${C}`);dn.pct.textContent=total?(p*100).toFixed(p<.1?1:0)+" %":"—";
- dn.ok.textContent=nf.format(ok);dn.ko.textContent=nf.format(ko)}
+ dn.ok.textContent=nf.format(ok);dn.ko.textContent=nf.format(ko);
+ dn.dl.textContent=total?nf.format(dl||0)+" session"+(dl>1?"s":"")+" ont téléchargé un fichier ("+(total?(100*(dl||0)/total).toFixed(1):0)+" %)":""}
 
 /* ---------- Classements ---------- */
 const RANKS=[["top_ips","Top IP attaquantes","cliquer pour voir la fiche",true],["top_combos","Top combinaisons","identifiant / mot de passe"],
@@ -527,7 +529,7 @@ function setStatus(cls,text){const s=$("#status");s.className="status"+(cls?" "+
 async function refresh(){
  try{const r=await fetch("/api/stats",{cache:"no-store"});if(r.status===503){setStatus("paused","Import des logs en cours…");return}if(!r.ok)throw new Error(r.status);const d=await r.json();
   const prev=last;last=d;
-  updateKpis(d.totals);drawChart(d.per_hour);updateDonut(d.totals.reussies,d.totals.tentatives);
+  updateKpis(d.totals);drawChart(d.per_hour);updateDonut(d.totals.sessions_actives,d.totals.sessions_ok,d.totals.sessions_fichier);
   RANKS.forEach(([k,,,ip])=>updateRank(k,d[k]||[],ip));
   updateCountries(d.top_countries||[]);updateMap(d.ips||[]);renderIps();renderBans();updateHeat(d.heatmap||[]);updateBehaviours(d.top_tags||[]);updateFeatures(d.features||{},d.sensors||[]);if(curIp&&prev)loadIp();
   Object.keys(FEEDS).forEach(k=>{tabCount[k].textContent=d[k].length});

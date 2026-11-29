@@ -300,6 +300,13 @@ def compute_stats(con):
         c["ips"] += 1
         c["connexions"] += r["connexions"]
     totals["pays"] = len(countries)
+
+    # Après le login : Cowrie accepte presque tous les mots de passe exprès, le taux de
+    # « réussite » ne dit rien. Ce qui compte : ce que font les bots une fois « entrés ».
+    r = con.execute("""SELECT COUNT(*), SUM(c > 0), SUM(f > 0) FROM (
+        SELECT SUM(kind='command') c, SUM(kind='file') f FROM events
+        WHERE session IN (SELECT session FROM events WHERE kind='login_ok') GROUP BY session)""").fetchone()
+    totals["sessions_ok"], totals["sessions_actives"], totals["sessions_fichier"] = (v or 0 for v in r)
     recent = store.ip_summaries(con, limit=MAX_IPS)
     tg = store.tags_by_ip(con, (r["ip"] for r in recent))
     for r in recent:
