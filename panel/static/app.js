@@ -342,7 +342,8 @@ async function setBan(ip,on,btnEl){
  try{const bans=await banApi(on?"POST":"DELETE",on?"/api/bans":"/api/bans/"+encodeURIComponent(ip),on?{ip,reason:"ban manuel depuis le panel"}:null);
   if(last)last.bans=bans;toast(on?"IP bannie : "+ip:"IP débannie : "+ip);renderBans();renderIps();if(curIp===ip)loadIp()}
  catch(e){toast("Impossible : "+e.message)}finally{if(btnEl)btnEl.disabled=false}}
-function banButton(ip,isPrivate){if(isPrivate)return el("span");const b=banOf(ip);
+const isDemo=()=>!!(last&&last.features&&last.features.demo);
+function banButton(ip,isPrivate){if(isPrivate||isDemo())return el("span");const b=banOf(ip);
  const x=el("button",b?"btn":"btn danger");x.type="button";x.append(icon("ban"),b?"Débannir":"Bannir l'IP");x.onclick=()=>setBan(ip,!b,x);return x}
 function banBox(ip){const b=banOf(ip);if(!b)return null;const [cls,lbl]=BAN_STATUS[b.status]||BAN_STATUS.attente;
  const box=el("div","banbox"+(b.status==="actif"?"":" wait"));box.append(el("span",cls,lbl));
@@ -360,7 +361,7 @@ function renderBans(){if(!last)return;const B=last.bans||{list:[]},rows=B.list,t
  rows.forEach(b=>{const tr=el("tr"),ipc=el("td","ip");ipc.append(ipTag(b.ip,b.cc));ipc.onclick=()=>openIp(b.ip);
   if(b.auto){const a=el("span","pill wait","Auto");a.title=b.reason+(b.expires?" · expire le "+fmtTime(b.expires):" · définitif");ipc.append(a)}
   const [cls,lbl]=BAN_STATUS[b.status]||BAN_STATUS.attente,st=el("td");st.append(el("span",cls,lbl));if(b.detail)st.title=b.detail;
-  const ac=el("td");ac.style.textAlign="right";const x=el("button","btn");x.type="button";x.append(icon("x"),"Débannir");x.onclick=()=>setBan(b.ip,false,x);ac.append(x);
+  const ac=el("td");ac.style.textAlign="right";if(!isDemo()){const x=el("button","btn");x.type="button";x.append(icon("x"),"Débannir");x.onclick=()=>setBan(b.ip,false,x);ac.append(x)}
   tr.append(ipc,el("td","",b.country||(b.cc?regionName(b.cc):"—")),el("td","t",fmtTime(b.ts)),st,ac);tb.append(tr)});
  t.replaceChildren(thead,tb)}
 
@@ -397,6 +398,7 @@ function vtCell(v){if(!last||!last.features||!last.features.virustotal)return["�
 /* ---------- Fonctions activées (pied de page) ---------- */
 let featKey="";
 function updateFeatures(f,sensors){const k=JSON.stringify([f,sensors]);if(k===featKey)return;featKey=k;const box=$("#features");
+ if(f.demo){box.replaceChildren((()=>{const s=el("span","");s.append("Honeypots : ",el("b","on",sensors.join(", ")||"—"));return s})(),(()=>{const s=el("span","");s.append("Mode : ",el("b","on","démo publique en lecture seule, données en direct"));return s})());return}
  const item=(label,on,txt)=>{const s=el("span","");s.append(label+" : ");s.append(el("b",on?"on":"",txt));return s};
  const al=f.alerts&&f.alerts.length;
  box.replaceChildren(item("Honeypots",true,sensors.join(", ")||"—"),item("Alertes",al,al?f.alerts.join(", "):"désactivées"),

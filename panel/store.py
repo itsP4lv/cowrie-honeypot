@@ -11,7 +11,9 @@ Ajouter un honeypot = ajouter une source (voir le README, « Ajouter un honeypot
 Types d'événements normalisés (`kind`) :
   connect, login_ok, login_fail, command, file, client, closed
 """
+import functools
 import glob
+import ipaddress
 import json
 import os
 import socket
@@ -40,6 +42,17 @@ def _own_ips():
 # IP à ne jamais compter comme des attaques (mes propres tests), séparées par des virgules dans .env.
 IGNORE_IPS = {ip.strip() for ip in os.environ.get("PANEL_IGNORE_IPS", "").split(",") if ip.strip()}
 OWN_IPS = _own_ips() | IGNORE_IPS
+
+
+@functools.lru_cache(maxsize=4096)
+def is_internal(ip):
+    """Adresse non publique (réseau Docker, Tailscale, localhost) : jamais un attaquant.
+    Ce sont les sondes de la page de statut ou mes propres tests ; une vraie attaque
+    arrive toujours avec une IP publique."""
+    try:
+        return not ipaddress.ip_address(str(ip)).is_global
+    except ValueError:
+        return False
 
 
 # ---------- Parseurs ----------
@@ -144,6 +157,14 @@ class Ingester(threading.Thread):
             with con:
                 con.execute(f"DELETE FROM events WHERE ip IN ({q})", tuple(IGNORE_IPS))
                 con.execute(f"DELETE FROM tags WHERE ip IN ({q})", tuple(IGNORE_IPS))
+        # Démo seulement (base jetable, reconstruite depuis les logs) : retire les sondes internes
+        # importées avant ce filtre. La base du vrai panel n'est jamais modifiée ici.
+        if os.environ.get("PANEL_DEMO"):
+            internal = [r[0] for r in con.execute("SELECT DISTINCT ip FROM events WHERE ip IS NOT NULL") if is_internal(r[0])]
+            with con:
+                for ip in internal:
+                    con.execute("DELETE FROM events WHERE ip=?", (ip,))
+                    con.execute("DELETE FROM tags WHERE ip=?", (ip,))
         first = True
         while True:
             try:
@@ -185,7 +206,7 @@ class Ingester(threading.Thread):
                     ev = src["parse"](raw) if isinstance(raw, dict) else None
                 except (ValueError, UnicodeDecodeError):
                     ev = None
-                if not ev or not ev.get("ts") or not ev.get("kind") or ev.get("ip") in OWN_IPS:
+                if not ev or not ev.get("ts") or not ev.get("kind") or ev.get("ip") in OWN_IPS or (ev.get("ip") and is_internal(ev["ip"])):
                     continue
                 ev["sensor"] = src["sensor"]
                 batch.append(tuple(_clean(ev.get(c)) for c in COLUMNS))

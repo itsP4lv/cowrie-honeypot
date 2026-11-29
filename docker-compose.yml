@@ -68,7 +68,37 @@ services:
       # base SQLite du panel (reconstruite automatiquement depuis les logs si supprimée)
       - panel-state:/state
 
+  # Démo publique en lecture seule (optionnelle, profil « demo ») :
+  #   docker compose --profile demo up -d panel-demo
+  # Aucun secret chargé (pas d'env_file), aucune écriture : PANEL_DEMO=1 refuse tout sauf la lecture.
+  # Publication sans ouvrir de port : tailscale funnel --bg --https=8443 http://127.0.0.1:8081
+  panel-demo:
+    build: ./panel
+    container_name: cowrie-panel-demo
+    profiles: [demo]
+    restart: unless-stopped
+    environment:
+      PANEL_DEMO: "1"
+      PANEL_IGNORE_IPS: ${PANEL_IGNORE_IPS:-}
+      PANEL_ALLOWED_HOSTS: localhost,${DEMO_HOST:-localhost}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    pids_limit: 64
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - cowrie-var:/data:ro
+      - redis-log:/data-redis:ro
+      - ./bans:/bans:ro
+      - panel-demo-state:/state
+
 volumes:
   cowrie-var:
   redis-log:
   panel-state:
+  panel-demo-state:

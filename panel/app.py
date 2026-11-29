@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 
 import alerts
 import autoban
@@ -48,6 +48,10 @@ BANS_DIR = os.environ.get("PANEL_BANS", "/bans")
 BANLIST = os.path.join(BANS_DIR, "banlist.json")
 APPLIED = os.path.join(BANS_DIR, "applied.json")
 # Noms d'hôte acceptés dans l'en-tête Host (protection contre le DNS rebinding).
+# Mode démo (PANEL_DEMO=1) : copie publique en lecture seule. Aucune écriture (ban, alertes,
+# rapport), pas de page de statut, aucune tâche de fond hormis la lecture des logs.
+DEMO = os.environ.get("PANEL_DEMO", "").strip().lower() in ("1", "true", "yes", "on")
+DEMO_BLOCKED = ("/status", "/api/status", "/api/home")
 ALLOWED_HOSTS = {h.strip() for h in os.environ.get("PANEL_ALLOWED_HOSTS", "localhost,127.0.0.1,::1").split(",") if h.strip()}
 
 app = Flask(__name__, static_folder=None)
@@ -61,6 +65,11 @@ def check_host():
     # ne pourrait pas lire le panel à travers le tunnel : son Host serait refusé.
     if urlsplit("//" + (request.host or "")).hostname not in ALLOWED_HOSTS:
         abort(403)
+    if DEMO:
+        if request.method not in ("GET", "HEAD") or request.path in DEMO_BLOCKED:
+            abort(403, "Démo publique en lecture seule")
+        if request.path == "/":
+            return redirect("/honeypot")
 
 
 @app.after_request
@@ -346,7 +355,8 @@ def compute_stats(con):
         "totals": totals,
         "geo": geoip.ENABLED,
         "sensors": [r[0] for r in con.execute("SELECT DISTINCT sensor FROM events")],
-        "features": {"alerts": alerts.CHANNELS, "virustotal": vt.ENABLED, "autoban": autoban.describe(),
+        "features": {"demo": True} if DEMO else
+                    {"alerts": alerts.CHANNELS, "virustotal": vt.ENABLED, "autoban": autoban.describe(),
                      "report": report.describe()},
         "top_ips": top_ips,
         "top_countries": sorted(countries.values(), key=lambda c: (-c["ips"], -c["connexions"]))[:10],
@@ -574,6 +584,10 @@ def _seed_alerts():
 
 
 def start_background():
+    if DEMO:  # lecture des logs uniquement
+        INGESTER.start()
+        print("mode démo : lecture seule", flush=True)
+        return
     autoban.setup(auto_ban, _notify_ban)
     INGESTER.start()
     alerts.start()
