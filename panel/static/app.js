@@ -159,7 +159,7 @@ function updateCountries(rows){const box=$("#countries");if(!rows.length)return 
 const MAP={W:1000,top:84,bot:-58};MAP.H=MAP.W*(MAP.top-MAP.bot)/360;
 const mx=lon=>(lon+180)/360*MAP.W,my=lat=>(MAP.top-lat)/360*MAP.W;
 const map={view:{x:0,y:0,w:MAP.W,h:MAP.H},full:false,list:[],
- night:localStorage.getItem("map-night")!=="0",tzLines:localStorage.getItem("map-tz")!=="0"};
+ night:localStorage.getItem("map-night")!=="0",grouped:localStorage.getItem("map-group")!=="0",tzLines:localStorage.getItem("map-tz")!=="0"};
 function topoPath(t){const [sx,sy]=t.transform.scale,[tx,ty]=t.transform.translate;
  const arcs=t.arcs.map(a=>{let x=0,y=0;return a.map(([dx,dy])=>{x+=dx;y+=dy;return[mx(x*sx+tx),my(y*sy+ty)]})});
  const ring=r=>{const pts=[];r.forEach(i=>{const a=i<0?arcs[~i].slice().reverse():arcs[i];pts.push(...(pts.length?a.slice(1):a))});
@@ -256,17 +256,19 @@ function highlight(key,on){map.dots.querySelectorAll(".pt").forEach(p=>p.classLi
    qui se chevauchent ; en zoomant, les groupes se séparent. Les plus actifs servent de centre. */
 
 function dotScale(){const v=pxScale();return isFinite(v)&&v>0?v:map.view.w/900}  /* carte pas encore affichée */
-function clusters(list){const CLUSTER_PX=26,s=dotScale(),d2=(CLUSTER_PX*s)**2,out=[];
+function clusters(list){
+ if(!map.grouped)return list.map(g=>({...g,x:mx(g.lon),y:my(g.lat),keys:[g.key],places:1,ccs:1}));
+ const CLUSTER_PX=26,s=dotScale(),d2=(CLUSTER_PX*s)**2,out=[];
  for(const g of list.slice().sort((a,b)=>b.conn-a.conn)){const x=mx(g.lon),y=my(g.lat);
   const c=out.find(c=>(c.x-x)**2+(c.y-y)**2<d2);
   if(!c){out.push({...g,x,y,ips:g.ips.slice(),keys:[g.key],places:1,ccset:new Set([g.cc])});continue}
   c.ips.push(...g.ips);c.conn+=g.conn;c.tent+=g.tent;c.ok+=g.ok;c.keys.push(g.key);c.places++;c.ccset.add(g.cc);if(g.last>c.last)c.last=g.last}
  out.forEach(c=>c.ccs=c.ccset.size);return out}
 function drawDots(){const list=clusters(map.list),max=Math.max(1,...list.map(g=>g.conn)),now=Date.now(),s=dotScale();
- map.dots.replaceChildren(...list.slice().reverse().map(g=>{const p=svg("g",{class:"pt"+(g.ok?" ok":"")+(g.places>1?" grp":"")}),x=g.x,y=g.y,r=(3.5+8.5*Math.sqrt(g.conn/max))*s;p.dataset.k=g.keys.join(" ");
+ map.dots.replaceChildren(...list.slice().reverse().map(g=>{const p=svg("g",{class:"pt"+(g.ok?" ok":"")+(g.places>1?" grp":"")}),x=g.x,y=g.y,r=Math.max(g.places>1?8:0,3.5+8.5*Math.sqrt(g.conn/max))*s;p.dataset.k=g.keys.join(" ");
   if(now-new Date(g.last)<15*6e4)p.append(svg("circle",{class:"p",cx:x,cy:y,r}));
   p.append(svg("circle",{class:"c",cx:x,cy:y,r}));
-  if(g.places>1&&r>=7*s){const t=svg("text",{x,y,"font-size":(r>=10*s?10:8.5)*s,"text-anchor":"middle","dominant-baseline":"central"});t.textContent=g.ips.length>999?Math.round(g.ips.length/1e3)+"k":g.ips.length;p.append(t)}
+  if(g.places>1){const t=svg("text",{x,y,"font-size":(r>=10*s?10:8.5)*s,"text-anchor":"middle","dominant-baseline":"central"});t.textContent=g.ips.length>999?Math.round(g.ips.length/1e3)+"k":g.ips.length;p.append(t)}
   p.addEventListener("mousemove",ev=>mapTip(g,ev));p.addEventListener("click",()=>mapClick(g));
   return p}))}
 function renderMapSide(){if(!map.full)return;const side=$("#map-side"),now=new Date();
@@ -285,6 +287,10 @@ function renderMapSide(){if(!map.full)return;const side=$("#map-side"),now=new D
  const st=side.querySelector(".side-list"),sc=st?st.scrollTop:0;side.replaceChildren(head,el("div","side-t",nf.format(map.list.length)+" emplacements · classés par connexions"),list);list.scrollTop=sc}
 function applyMapLayers(){const c=$("#mapcard");c.classList.toggle("no-night",!map.night);c.classList.toggle("no-tz",!map.tzLines)}
 applyMapLayers();
+/* Bouton Tous / Groupés */
+function applyMapMode(){document.querySelectorAll("#map-mode button").forEach(b=>b.classList.toggle("on",(b.dataset.m==="grp")===map.grouped))}
+document.querySelectorAll("#map-mode button").forEach(b=>b.onclick=()=>{map.grouped=b.dataset.m==="grp";localStorage.setItem("map-group",map.grouped?"1":"0");applyMapMode();drawDots()});
+applyMapMode();
 function updateMap(ips){
  const groups=new Map();
  for(const r of ips){if(r.lat==null||r.lon==null)continue;const k=r.lat.toFixed(1)+","+r.lon.toFixed(1);let g=groups.get(k);

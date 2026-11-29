@@ -269,6 +269,11 @@ td.tg{min-width:120px}
 
 /* ---------- Carte : nuit, fuseaux, plein écran ---------- */
 .map-tools{display:flex;align-items:center;gap:12px}
+.seg{display:inline-flex}
+.seg .btn{border-radius:0}
+.seg .btn:first-child{border-radius:8px 0 0 8px}
+.seg .btn:last-child{border-radius:0 8px 8px 0;margin-left:-1px}
+.seg .btn.on{border-color:var(--acc);color:var(--acc);position:relative;z-index:1}
 .map .night{fill:#000;fill-opacity:.5;pointer-events:none}
 [data-theme=light] .map .night{fill:#1d2a5a;fill-opacity:.13}
 .map .sun{fill:#ffd23f;stroke:rgba(255,210,63,.35);stroke-width:4;pointer-events:none}
