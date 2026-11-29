@@ -231,7 +231,7 @@ function setFull(on){map.full=on;const c=$("#mapcard");c.classList.toggle("full"
  $("#map-full").replaceChildren(icon(on?"min":"max"));$("#map-full").title=on?"Réduire (Échap)":"Agrandir la carte";
  map.tip.classList.remove("on");requestAnimationFrame(()=>{setView(0,0,MAP.W);renderMapSide()})}
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&map.full&&!curIp&&!$("#replay").classList.contains("open"))setFull(false)});
-window.addEventListener("resize",()=>{if(map.full)setView(map.view.x,map.view.y,map.view.w)});
+let rszT;window.addEventListener("resize",()=>{clearTimeout(rszT);rszT=setTimeout(()=>{if(map.full)setView(map.view.x,map.view.y,map.view.w);else drawDots()},150)});
 
 function topOrg(g){const c={};g.ips.forEach(r=>{if(r.org)c[r.org]=(c[r.org]||0)+1});return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||""}
 function mapTip(g,ev){const b=$("#map").getBoundingClientRect(),t=map.tip,lt=localTime(g.tz,g.lon);
@@ -239,17 +239,32 @@ function mapTip(g,ev){const b=$("#map").getBoundingClientRect(),t=map.tip,lt=loc
  const org=topOrg(g);if(org)nodes.push(el("span","sub",org+(g.asn?" · AS"+g.asn:"")));
  const line=(k,v,cls)=>{const l=el("div",cls||""),e=el("em","",v);l.append(k,e);nodes.push(l)};
  line("Adresses IP",nf.format(g.ips.length));line("Connexions",nf.format(g.conn));line("Tentatives de login",nf.format(g.tent));
- if(g.ok)line("Logins réussis",nf.format(g.ok),"bad");line("Dernière activité",ago(g.last));
+ if(g.ok)line("Logins réussis",nf.format(g.ok),"bad");if(g.places>1)line("Emplacements regroupés",nf.format(g.places)+(g.ccs>1?" · "+g.ccs+" pays":""));line("Dernière activité",ago(g.last));
  if(lt){const l=el("div","lt"),e=el("em");e.append(lt.night?icon("moon"):icon("sun"),lt.time);l.append("Heure locale",e);nodes.push(l,el("span","sub",tzLabel(lt)))}
  nodes.push(el("span","ips",g.ips.slice(0,4).map(r=>r.ip).join("  ")+(g.ips.length>4?"  +"+(g.ips.length-4):"")));
  t.replaceChildren(...nodes);t.style.left=Math.min(b.width-130,Math.max(130,ev.clientX-b.left))+"px";t.style.top=(ev.clientY-b.top)+"px";t.classList.toggle("below",ev.clientY-b.top<b.height/2);t.classList.add("on")}
-function mapClick(g){if(map.justDragged)return;if(g.ips.length===1)return openIp(g.ips[0].ip);
+function mapClick(g){if(map.justDragged)return;
+ /* groupe de plusieurs lieux : on zoome dessus (en plein écran) jusqu'à ce qu'il se sépare */
+ if(g.places>1&&map.view.w>MAP.W/16+1){const p={x:mx(g.lon),y:my(g.lat)},z=()=>zoomBy(1/2.5,p);
+  if(map.full)z();else{setFull(true);requestAnimationFrame(()=>requestAnimationFrame(z))}return}
+ if(g.ips.length===1)return openIp(g.ips[0].ip);
  if(map.full)setFull(false);$("#ipfilter").value=g.city||countryOf(g);renderIps();$("#iptable").closest(".card").scrollIntoView({behavior:"smooth",block:"start"})}
-function highlight(key,on){map.dots.querySelectorAll(".pt").forEach(p=>p.classList.toggle("hl",on&&p.dataset.k===key))}
-function drawDots(){const list=map.list,max=Math.max(1,...list.map(g=>g.conn)),now=Date.now(),z=Math.sqrt(map.view.w/MAP.W);
- map.dots.replaceChildren(...list.slice().reverse().map(g=>{const p=svg("g",{class:"pt"+(g.ok?" ok":"")}),x=mx(g.lon),y=my(g.lat),r=(3.5+10*Math.sqrt(g.conn/max))*z;p.dataset.k=g.key;
+function highlight(key,on){map.dots.querySelectorAll(".pt").forEach(p=>p.classList.toggle("hl",on&&p.dataset.k.split(" ").includes(key)))}
+/* Regroupe les lieux trop proches à l'écran (moins de CLUSTER_PX pixels) : moins de points
+   qui se chevauchent ; en zoomant, les groupes se séparent. Les plus actifs servent de centre. */
+
+function dotScale(){const v=pxScale();return isFinite(v)&&v>0?v:map.view.w/900}  /* carte pas encore affichée */
+function clusters(list){const CLUSTER_PX=26,s=dotScale(),d2=(CLUSTER_PX*s)**2,out=[];
+ for(const g of list.slice().sort((a,b)=>b.conn-a.conn)){const x=mx(g.lon),y=my(g.lat);
+  const c=out.find(c=>(c.x-x)**2+(c.y-y)**2<d2);
+  if(!c){out.push({...g,x,y,ips:g.ips.slice(),keys:[g.key],places:1,ccset:new Set([g.cc])});continue}
+  c.ips.push(...g.ips);c.conn+=g.conn;c.tent+=g.tent;c.ok+=g.ok;c.keys.push(g.key);c.places++;c.ccset.add(g.cc);if(g.last>c.last)c.last=g.last}
+ out.forEach(c=>c.ccs=c.ccset.size);return out}
+function drawDots(){const list=clusters(map.list),max=Math.max(1,...list.map(g=>g.conn)),now=Date.now(),s=dotScale();
+ map.dots.replaceChildren(...list.slice().reverse().map(g=>{const p=svg("g",{class:"pt"+(g.ok?" ok":"")+(g.places>1?" grp":"")}),x=g.x,y=g.y,r=(3.5+8.5*Math.sqrt(g.conn/max))*s;p.dataset.k=g.keys.join(" ");
   if(now-new Date(g.last)<15*6e4)p.append(svg("circle",{class:"p",cx:x,cy:y,r}));
   p.append(svg("circle",{class:"c",cx:x,cy:y,r}));
+  if(g.places>1&&r>=7*s){const t=svg("text",{x,y,"font-size":(r>=10*s?10:8.5)*s,"text-anchor":"middle","dominant-baseline":"central"});t.textContent=g.ips.length>999?Math.round(g.ips.length/1e3)+"k":g.ips.length;p.append(t)}
   p.addEventListener("mousemove",ev=>mapTip(g,ev));p.addEventListener("click",()=>mapClick(g));
   return p}))}
 function renderMapSide(){if(!map.full)return;const side=$("#map-side"),now=new Date();
@@ -377,9 +392,11 @@ function updateFeatures(f,sensors){const k=JSON.stringify([f,sensors]);if(k===fe
  const item=(label,on,txt)=>{const s=el("span","");s.append(label+" : ");s.append(el("b",on?"on":"",txt));return s};
  const al=f.alerts&&f.alerts.length;
  box.replaceChildren(item("Honeypots",true,sensors.join(", ")||"—"),item("Alertes",al,al?f.alerts.join(", "):"désactivées"),
-  item("VirusTotal",f.virustotal,f.virustotal?"actif (hash uniquement)":"désactivé"),item("Ban auto",!!f.autoban,f.autoban||"désactivé"));
+  item("VirusTotal",f.virustotal,f.virustotal?"actif (hash uniquement)":"désactivé"),item("Ban auto",!!f.autoban,f.autoban||"désactivé"),item("Rapport hebdo",!!f.report,f.report||"désactivé"));
  if(al){const b=el("button","btn sm");b.type="button";b.append(icon("bell"),"Tester les alertes");
-  b.onclick=async()=>{b.disabled=true;try{await banApi("POST","/api/alerts/test",{});toast("Alerte de test envoyée")}catch(e){toast("Échec : "+e.message)}finally{b.disabled=false}};box.append(b)}}
+  b.onclick=async()=>{b.disabled=true;try{await banApi("POST","/api/alerts/test",{});toast("Alerte de test envoyée")}catch(e){toast("Échec : "+e.message)}finally{b.disabled=false}};box.append(b)}
+ if(f.report){const b=el("button","btn sm");b.type="button";b.append(icon("bell"),"Envoyer le rapport");
+  b.onclick=async()=>{b.disabled=true;try{await banApi("POST","/api/report/test",{});toast("Rapport de la semaine envoyé")}catch(e){toast("Échec : "+e.message)}finally{b.disabled=false}};box.append(b)}}
 
 /* ---------- Relecture d'une session (enregistrement d'écran de Cowrie) ---------- */
 const RP={frames:[],i:0,timer:null,speed:1,showInput:false,playing:false};

@@ -163,6 +163,8 @@ tr.new{animation:flash 2.4s ease-out}
 .map .pt circle.c{fill:var(--acc);fill-opacity:.55;stroke:var(--acc);stroke-width:1.2;transition:fill-opacity .15s}
 .map .pt.ok circle.c{fill:var(--ko);stroke:var(--ko)}
 .map .pt:hover circle.c{fill-opacity:.9}
+.map .pt.grp circle.c{fill-opacity:.75;stroke-width:2}
+.map .pt text{fill:#fff;font-weight:700;font-family:var(--mono);pointer-events:none}
 .map .pt circle.p{fill:none;stroke:var(--acc);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:ping 2s ease-out infinite}
 .map .pt.ok circle.p{stroke:var(--ko)}
 @keyframes ping{0%{transform:scale(1);opacity:.9}100%{transform:scale(3.2);opacity:0}}

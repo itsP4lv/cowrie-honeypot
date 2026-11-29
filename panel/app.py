@@ -8,6 +8,7 @@
 - tty.py     : relecture des sessions enregistrées par Cowrie
 - status.py  : page de statut (sites web et ports surveillés par le serveur)
 - soc.py     : vue SOC (bilan depuis la mise en ligne, menace, incidents)
+- report.py  : rapport hebdomadaire sur Discord / Telegram
 - static/    : la page (HTML/CSS/JS sans framework)
 
 Toutes les données affichées viennent des attaquants : la page les insère avec
@@ -28,6 +29,7 @@ from flask import Flask, abort, g, jsonify, request, send_from_directory
 import alerts
 import autoban
 import geoip
+import report
 import soc
 import status
 import store
@@ -126,6 +128,34 @@ def _write_banlist(bans):
     os.replace(tmp, BANLIST)  # écriture atomique : le service ne lit jamais un fichier à moitié écrit
 
 
+def _log_ban(ip, ts, auto):
+    """Historique des bans (pour le rapport hebdo : les bans auto expirés disparaissent de la liste)."""
+    try:
+        con = store.connect()
+        with con:
+            con.execute("INSERT INTO ban_log(ts, ip, auto) VALUES(?, ?, ?)", (ts[:19], ip, int(auto)))
+        con.close()
+    except Exception as exc:  # noqa: BLE001
+        print("historique des bans :", exc, flush=True)
+
+
+def bans_in_window(start, end):
+    """IP bannies entre start et end : historique + liste actuelle (bans d'avant l'historique)."""
+    seen = {}
+    con = store.connect(readonly=True)
+    try:
+        for r in con.execute("SELECT ip, auto FROM ban_log WHERE ts >= ? AND ts < ?", (start, end)):
+            seen[r["ip"]] = bool(r["auto"])
+    except Exception:  # noqa: BLE001 (table pas encore créée)
+        pass
+    finally:
+        con.close()
+    for ip, b in _read_json(BANLIST, {}).items():
+        if start <= str(b.get("ts", ""))[:19] < end:
+            seen.setdefault(ip, bool(b.get("auto")))
+    return {"total": len(seen), "auto": sum(seen.values())}
+
+
 def bans_view():
     bans = _read_json(BANLIST, {})
     applied = _read_json(APPLIED, {})
@@ -172,6 +202,7 @@ def ban_ip():
         bans = _read_json(BANLIST, {})
         bans[ip] = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "reason": reason}
         _write_banlist(bans)
+    _log_ban(ip, bans[ip]["ts"], False)
     return jsonify(bans_view())
 
 
@@ -187,6 +218,7 @@ def auto_ban(ip, reason, hours):
             return False
         bans[ip] = entry
         _write_banlist(bans)
+    _log_ban(ip, entry["ts"], True)
     print(f"autoban : {ip} ({reason})", flush=True)
     return True
 
@@ -307,7 +339,8 @@ def compute_stats(con):
         "totals": totals,
         "geo": geoip.ENABLED,
         "sensors": [r[0] for r in con.execute("SELECT DISTINCT sensor FROM events")],
-        "features": {"alerts": alerts.CHANNELS, "virustotal": vt.ENABLED, "autoban": autoban.describe()},
+        "features": {"alerts": alerts.CHANNELS, "virustotal": vt.ENABLED, "autoban": autoban.describe(),
+                     "report": report.describe()},
         "top_ips": top_ips,
         "top_countries": sorted(countries.values(), key=lambda c: (-c["ips"], -c["connexions"]))[:10],
         "top_tags": top_tags,
@@ -442,6 +475,17 @@ def alerts_test():
     return jsonify({"ok": True, "channels": alerts.CHANNELS})
 
 
+@app.post("/api/report/test")
+def report_test():
+    """Envoie tout de suite le rapport de la semaine écoulée (aperçu)."""
+    check_csrf()
+    ready_or_503()
+    if not alerts.CHANNELS:
+        abort(400, "Aucune alerte configurée (voir .env)")
+    report.send_now(bans_in_window)
+    return jsonify({"ok": True})
+
+
 @app.get("/api/status")
 def status_api():
     return jsonify(status.view())
@@ -529,6 +573,7 @@ def start_background():
     threading.Thread(target=_expire_bans, daemon=True, name="autoban").start()
     threading.Thread(target=_seed_alerts, daemon=True, name="seed").start()
     vt.start(INGESTER.ready)
+    report.start(INGESTER.ready, bans_in_window)
     status.start()
 
 
